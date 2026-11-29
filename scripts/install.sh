@@ -179,7 +179,8 @@ main() {
 	[ -n "$release_list" ] || { echo "无法获取 Release 列表。" >&2; exit 1; }
 
 	# 两个通道的 tag 前缀不同：稳定通道 v<年份>.<月>.<日>，实验通道 linux66-<版本>。
-	# 不用 jq（设备上不一定有），只用 awk 按 tag_name/prerelease 配对挑。
+	# 不用 jq（设备上不一定有），只用 awk 逐个 tag_name 扫；uclient-fetch 拿到的是
+	# 单行紧凑 JSON，所以不能按行配对，整段读进缓冲后按位置切。
 	if [ "$PM" = apk ]; then
 		tag_re='^v[0-9][0-9][0-9][0-9]\.'
 		require_stable=1
@@ -188,14 +189,33 @@ main() {
 		require_stable=0
 	fi
 	stable_tag="$(printf '%s' "$release_list" | awk -v re="$tag_re" -v need="$require_stable" '
-		/"tag_name":/ { line=$0; sub(/^.*"tag_name": *"/, "", line); sub(/".*$/, "", line);
-		                tag = (line ~ re) ? line : "" }
-		tag != "" && /"prerelease":/ {
-			if (need == 1) { if ($0 ~ /:[[:space:]]*false/) { print tag; exit }; tag = "" }
-			else { print tag; exit }
+		{ buf = buf $0 "\n" }
+		END {
+			pos = 1
+			while (match(substr(buf, pos), /"tag_name"[ \t]*:[ \t]*"/) > 0) {
+				pos += RSTART + RLENGTH - 1
+				tail = substr(buf, pos)
+				tag = substr(tail, 1, index(tail, "\"") - 1)
+				if (tag !~ re) continue
+				# prerelease 紧跟在同一条记录的 tag_name 之后，取第一处即可
+				if (need == 1) {
+					flag = (match(tail, /"prerelease"[ \t]*:[ \t]*[a-z]+/) > 0) ? substr(tail, RSTART, RLENGTH) : ""
+					if (flag !~ /false$/) continue
+				}
+				print tag
+				exit
+			}
 		}
 	')"
-	[ -n "$stable_tag" ] || { echo "未找到可用的 Release（通道：$PM）。" >&2; exit 1; }
+	if [ -z "$stable_tag" ]; then
+		if printf '%s' "$release_list" | grep -q '"tag_name"'; then
+			echo "Release 列表里没有可用的正式版（通道：$PM）。" >&2
+		else
+			echo "取到的不是 GitHub 的 Release 数据（可能被网络拦截，返回了错误页）。" >&2
+			echo "换网络或挂代理后重试：GH_PROXY=https://你的加速站/ wget -O - ... | ash" >&2
+		fi
+		exit 1
+	fi
 	echo "使用正式版：$stable_tag"
 
 	release_json="$(fetch_text "$GH_API_TAG/$stable_tag")"
