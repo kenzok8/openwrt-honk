@@ -86,6 +86,7 @@ wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main
 
 > - jsDelivr caches `@main` (up to about 12 hours), so a freshly changed script may take effect late; the script still fetches the latest release from GitHub when it runs, so the installed version is unaffected.
 > - Package downloads go through `GH_PROXY` (`https://ghfast.top/`) by default and fall back to direct GitHub on failure. To use another accelerator: `GH_PROXY=https://your-mirror/ wget -O - ... | ash`.
+> - The release list comes from `api.github.com`; the script retries once, and when that host is blocked or rate limited it stops with an error. Point it at a proxy that forwards `api.github.com`: `GH_API_PROXY=https://your-proxy/ wget -O - ... | ash`.
 > - The script reuses Geo data already on the device; when missing, it downloads from the aggregate feed, or falls back to the device's existing software feeds.
 
 What gets installed:

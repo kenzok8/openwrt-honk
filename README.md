@@ -86,6 +86,7 @@ wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main
 
 > - jsDelivr 对 `@main` 有缓存（最长约 12 小时），刚改过的脚本可能延迟生效；脚本执行时仍会去 GitHub 取最新 Release，装到的版本不受影响。
 > - 安装包下载默认走 `GH_PROXY`（`https://ghfast.top/`），失败自动回落直连 GitHub。换加速站：`GH_PROXY=https://你的加速站/ wget -O - ... | ash`。
+> - 取 Release 列表走 `api.github.com`，直连不通时会重试一次；被拦或限流仍失败就给条报错，需要自己指定代理：`GH_API_PROXY=https://你的代理/ wget -O - ... | ash`（该代理需能转发 `api.github.com`）。
 > - 脚本会复用设备已有的 Geo 数据包；缺少时从聚合源下载，失败则用设备现有软件源。
 
 装了什么：

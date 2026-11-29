@@ -9,14 +9,22 @@ REPO="kenzok8/openwrt-honk"
 GH_API_LIST="https://api.github.com/repos/${REPO}/releases?per_page=10"
 GH_API_TAG="https://api.github.com/repos/${REPO}/releases/tags"
 GH_PROXY="${GH_PROXY:-https://ghfast.top/}"
+GH_API_PROXY="${GH_API_PROXY:-}"
 GEO_FEED="https://down.dllkids.xyz/openwrt-feed"
 # BTF 必须按内核版本取：feed 只留最新一版，跨系列时没法用，这里按 uname -r 精确取。
 BTF_RELEASE="https://github.com/kenzok8/vmlinux-btf/releases/download/latest"
 TMP_DIR="/tmp/honk-install"
 
+get_text() {
+	if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 30 "$1" 2>/dev/null; else wget -qO- "$1" 2>/dev/null; fi
+}
+
 fetch_text() {
 	url="$1"
-	if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 30 "$url" 2>/dev/null; else wget -qO- "$url" 2>/dev/null; fi
+	mirror="$(proxy_url "$url")"
+	get_text "$url" && return 0
+	[ "$mirror" != "$url" ] && get_text "$mirror"
+	return 0
 }
 
 download_file() {
@@ -30,6 +38,7 @@ download_file() {
 proxy_url() {
 	case "$1" in
 		https://github.com/*) printf '%s%s\n' "$GH_PROXY" "$1" ;;
+		https://api.github.com/*) printf '%s%s\n' "$GH_API_PROXY" "$1" ;;
 		*) printf '%s\n' "$1" ;;
 	esac
 }
@@ -176,7 +185,12 @@ main() {
 	echo "检测到：架构 $ARCH · SDK $SDK · $PM"
 
 	release_list="$(fetch_text "$GH_API_LIST")"
-	[ -n "$release_list" ] || { echo "无法获取 Release 列表。" >&2; exit 1; }
+	[ -n "$release_list" ] || { sleep 2; release_list="$(fetch_text "$GH_API_LIST")"; }
+	[ -n "$release_list" ] || {
+		echo "无法获取 Release 列表：api.github.com 没给出数据（被拦截或被限流）。" >&2
+		echo "直连 api.github.com 能通就重试；不行换代理：GH_API_PROXY=https://你的代理/ wget -O - ... | ash" >&2
+		exit 1
+	}
 
 	# 两个通道的 tag 前缀不同：稳定通道 v<年份>.<月>.<日>，实验通道 linux66-<版本>。
 	# 不用 jq（设备上不一定有），只用 awk 逐个 tag_name 扫；uclient-fetch 拿到的是
