@@ -66,8 +66,6 @@ define Package/luci-app-honk/install
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/pkg-info.sh $(1)/usr/share/luci-app-honk/pkg-info.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/refresh-index.sh $(1)/usr/share/luci-app-honk/refresh-index.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-pkg.sh $(1)/usr/share/luci-app-honk/update-pkg.sh
-	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/update-geo.sh $(1)/usr/share/luci-app-honk/update-geo.sh
-	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/geo-cron.sh $(1)/usr/share/luci-app-honk/geo-cron.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/node-speedtest.uc $(1)/usr/share/luci-app-honk/node-speedtest.uc
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/proxy-check.sh $(1)/usr/share/luci-app-honk/proxy-check.sh
 	$(INSTALL_BIN) ./root/usr/share/luci-app-honk/sys-health.sh $(1)/usr/share/luci-app-honk/sys-health.sh

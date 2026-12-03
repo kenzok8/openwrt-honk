@@ -433,7 +433,7 @@ load_uci_values() {
 	uci_show=$(uci_run -q show honk 2>/dev/null) || return 1
 	printf '%s\n' "$uci_show" | awk -F= '
 		/^honk\.main=/ { main++ ; next }
-		/^honk\.main\.(enabled|boot_enabled|initialized|config_mode|config_file|listen_port|lan_network|geoip_url|geosite_url|geo_auto|geo_auto_freq|clash_api_enabled|clash_api_port|clash_api_secret|system_managed)=/ { next }
+		/^honk\.main\.(enabled|boot_enabled|initialized|config_mode|config_file|listen_port|lan_network|clash_api_enabled|clash_api_port|clash_api_secret|system_managed)=/ { next }
 		/^honk\.main\./ { bad=1; next }
 		/^honk\.[A-Za-z0-9_.-]+=/ { bad=1; next }
 		END { exit (bad || main != 1) }
@@ -449,11 +449,8 @@ load_uci_values() {
 	u_clash_enabled=$(get_uci clash_api_enabled 2>/dev/null || printf 0)
 	u_clash_port=$(get_uci clash_api_port 2>/dev/null || printf 9090)
 	u_clash_secret=$(get_uci clash_api_secret 2>/dev/null || true)
-	u_geo_auto=$(get_uci geo_auto 2>/dev/null || printf 0)
-	u_geo_auto_freq=$(get_uci geo_auto_freq 2>/dev/null || printf daily)
 	case "$u_enabled:$u_boot:$u_initialized" in 0:0:0|0:0:1|0:1:0|0:1:1|1:0:0|1:0:1|1:1:0|1:1:1) ;; *) return 1 ;; esac
 	case "$u_config_mode" in ''|managed|manual) ;; *) return 1 ;; esac
-	case "$u_geo_auto:$u_geo_auto_freq" in 0:daily|0:weekly|1:daily|1:weekly) ;; *) return 1 ;; esac
 	[ "$u_config" = /etc/honk/config.dae ] || return 1
 	# Legacy port and network options are backup-only, no longer a run-config source.
 }

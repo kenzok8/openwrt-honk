@@ -44,6 +44,7 @@ start_service() {
 		logger -t honk "refusing non-default config path"
 		return 1
 	}
+	"$HONK_CONTROL" geodata-files || :
 	"$HONK_CONTROL" preflight || return 1
 	unset HONK_MAINT_CAP
 
@@ -73,7 +74,14 @@ start_service() {
 	procd_set_param command /usr/bin/honk-core --config "$HONK_CONFIG" --disable-timestamp
 	# One env call, no empty values: procd drops the whole list when a KEY has an
 	# empty value, which silently stripped the readiness hash the core requires.
-	ready_env="DAE_LOCATION_ASSET=/usr/share/v2ray"
+	# 地理数据放在资产目录（数据目录）里：软件包里的那份在只读分区（squashfs）里，
+	# 核心更新时要原地替换它，写不进去 —— 面板的「立即更新」就是这么失败的。
+	# 数据目录可写又是持久的，核心把新文件写在这里，之后原地替换。
+	# 数据目录里还没有（第一次启动时由 control.sh 从软件包那份复制过来），就先退回
+	# 软件包的那份：核心照样能起，只是更新替换不了。
+	asset_dir=$("$HONK_CONTROL" geodata-asset-dir 2>/dev/null)
+	case "$asset_dir" in /*) ;; *) asset_dir=/usr/share/v2ray ;; esac
+	ready_env="DAE_LOCATION_ASSET=$asset_dir"
 	ready_env="$ready_env HONK_READY_TOKEN=$ready_token HONK_READY_CONFIG_HASH=$ready_hash HONK_READY_API_ENABLED=$ready_api_enabled HONK_READY_CLASH_API_SECRET_SET=$ready_clash_api_secret_set"
 	[ -n "$ready_api_listen" ] && ready_env="$ready_env HONK_READY_API_LISTEN=$ready_api_listen"
 	[ -n "$ready_clash_api_listen" ] && ready_env="$ready_env HONK_READY_CLASH_API_LISTEN=$ready_clash_api_listen"

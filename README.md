@@ -93,7 +93,7 @@ wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main
 
 - `honk` —— honk-core 二进制 + 服务脚本 + 默认配置
 - `luci-app-honk` —— LuCI 界面 + 中文翻译（编译进主包）+ Doona 资产
-- Geo 数据来自 `v2ray-geoip` / `v2ray-geosite`，与 daede 共用 `/usr/share/v2ray`，可在维护页手动或定时更新
+- Geo 数据来自 `v2ray-geoip` / `v2ray-geosite`；核心在资产目录（数据目录）里加载并原地替换它们，**更新由 Doona 面板发起**
 
 ### 卸载
 

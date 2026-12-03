@@ -194,10 +194,42 @@ kernel_btf_path() {
 }
 
 # Truncated geo assets silently break splits; a full flash truncates the download.
+# 核心加载的地理资产放在资产目录里（data_dir）：软件包自带的那份在只读分区
+# （squashfs）里，核心更新时要原地替换它，写不进去 —— 面板的「立即更新」就是这么
+# 失败的。资产目录可写又是持久的，核心把新文件写在这里，之后原地替换。
+geodata_asset_dir() {
+	asset_dir=$(sed -n "s/^[[:space:]]*data_dir:[[:space:]]*'\([^']*\)'.*/\1/p" /etc/honk/config.dae 2>/dev/null | head -n 1)
+	case "$asset_dir" in /*) ;; *) asset_dir=/etc/honk ;; esac
+	printf '%s' "$asset_dir"
+}
+
+# 把软件包自带的那份复制进资产目录：缺了、是符号链接、或者是 0 字节的空壳，
+# 都换成真的那份。符号链接旁边核心拒绝落盘（更新替换不了），空壳读不出分类
+# （核心当没有这份资产，面板的「立即更新」直接被拒）。
+geodata_files() {
+	asset_dir=$(geodata_asset_dir)
+	[ -d "$asset_dir" ] || return 0
+	for name in geosite geoip; do
+		target="$asset_dir/$name.dat"
+		if [ -f "$target" ] && [ ! -L "$target" ] && [ -s "$target" ]; then
+			continue
+		fi
+		src="/usr/share/v2ray/$name.dat"
+		[ -f "$src" ] || continue
+		cp "$src" "$asset_dir/.$name.dat.new" 2>/dev/null || continue
+		chmod 0644 "$asset_dir/.$name.dat.new" 2>/dev/null || :
+		mv -f "$asset_dir/.$name.dat.new" "$target" 2>/dev/null || rm -f "$asset_dir/.$name.dat.new" 2>/dev/null
+	done
+	return 0
+}
+
 check_geo() {
 	geo_error=
+	# 核心加载的是资产目录里的那两份：软件包自带的那份只是种子。
+	_geo_dir=$(geodata_asset_dir)
 	for _geo in geoip geosite; do
-		_geo_path=/usr/share/v2ray/$_geo.dat
+		_geo_path=$_geo_dir/$_geo.dat
+		[ -f "$_geo_path" ] || _geo_path=/usr/share/v2ray/$_geo.dat
 		if [ ! -f "$_geo_path" ]; then
 			geo_error="geo_asset_missing:$_geo"
 			return 1
@@ -1123,7 +1155,7 @@ api_discovery() {
 mock_start() {
 	mock_config=$1
 	mock_log=$2
-	DAE_LOCATION_ASSET=/usr/share/v2ray "$HONK_CORE" --config "$mock_config" --mock-ebpf > "$mock_log" 2>&1 &
+	DAE_LOCATION_ASSET=$(geodata_asset_dir) "$HONK_CORE" --config "$mock_config" --mock-ebpf > "$mock_log" 2>&1 &
 	mock_pid=$!
 	mock_identity=""
 	attempt=0
@@ -1565,6 +1597,13 @@ case "$1" in
 		;;
 	recover)
 		recover
+		;;
+	geodata-files)
+		geodata_files
+		;;
+	geodata-asset-dir)
+		geodata_asset_dir
+		echo
 		;;
 	*)
 		echo "usage: $0 {check|diagnose|preflight|local-direct|local-direct-file|initialize|settings|repair|detach|recover|write-system|panel-managed}" >&2

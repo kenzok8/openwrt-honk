@@ -81,8 +81,9 @@
 <p>路由用的 GeoIP / GeoSite 来自 <code>v2ray-geoip</code> / <code>v2ray-geosite</code>，与 daede 共用 <code>/usr/share/v2ray</code>。</p>
 
 <ul>
-  <li>维护页可以手动更新，也可以开启自动更新（<code>honk.main.geo_auto</code>，频率 <code>geo_auto_freq</code>，默认 daily）</li>
-  <li>也可以填自己的 GeoIP / GeoSite 下载地址</li>
+  <li>核心在<strong>资产目录</strong>（数据目录，随包配置里的 <code>global.data_dir</code>）里加载这两份文件，更新时<strong>原地替换</strong>它；软件包自带的那份在只读分区里，写不进去，所以第一次启动时会把那份复制进资产目录，之后更新替换的就是资产目录里那份</li>
+  <li><strong>地理数据的更新由 Doona 面板发起</strong>：面板写自己的源清单，再调核心的更新接口</li>
+  <li>LuCI 侧不再有第二套更新入口（没有自己的下载脚本、没有自己的自动更新 cron、也不写自己的源清单），两边不会互相覆盖源清单</li>
   <li>更新失败不会删掉现有数据文件</li>
 </ul>
 
