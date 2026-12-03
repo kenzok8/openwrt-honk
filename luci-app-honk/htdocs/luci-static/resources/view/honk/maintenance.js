@@ -525,9 +525,7 @@ return view.extend({
 
 		// Background index refresh so new versions show on the next poll.
 		fs.exec(REFRESH_INDEX, []).catch(function() {});
-		refreshData();
 		refreshPkgs();
-		poll.add(refreshData, 15);
 		poll.add(refreshPkgs, 15);
 
 		honk.status().then(function(result) {
