@@ -328,6 +328,10 @@ main() {
 	fi
 
 	echo "安装 honk、luci-app-honk 及所需依赖包"
+	was_running=0
+	if pidof honk-core >/dev/null 2>&1; then
+		was_running=1
+	fi
 	install_rc=0
 	if [ "$PM" = apk ]; then
 		apk update >/dev/null 2>&1 || echo "apk update 失败，依赖可能解析不到。" >&2
@@ -371,6 +375,11 @@ main() {
 	geodata_installed || { echo "安装后缺少 v2ray-geoip/geosite 数据。" >&2; exit 1; }
 	if [ "$PM" = apk ] && [ "$install_rc" -ne 0 ]; then
 		echo "目标包已核对安装完成；但 apk 仍返回退出码 ${install_rc}，请另行检查设备的包管理器状态。" >&2
+	fi
+
+	if [ "$was_running" = 1 ] && [ "$(uci -q get honk.main.enabled 2>/dev/null || echo 0)" = 1 ]; then
+		echo "升级前 Honk 正在运行，正在重启加载新版本..."
+		/etc/init.d/honk restart || echo "警告：Honk 自动重启未完成，请在 LuCI 概览页手动启动。" >&2
 	fi
 
 	echo "完成。"
