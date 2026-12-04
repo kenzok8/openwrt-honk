@@ -78,12 +78,12 @@
 
 <h2 id="geo">Geo 数据</h2>
 
-<p>出厂 GeoIP / GeoSite 来自 <code>v2ray-geoip</code> / <code>v2ray-geosite</code>，软件包在 <code>/usr/share/honk/</code> 下以软链接复用 <code>/usr/share/v2ray/</code>，不额外占用闪存空间。</p>
+<p>路由用的 GeoIP / GeoSite 来自 <code>v2ray-geoip</code> / <code>v2ray-geosite</code>，<code>honk</code>、Doona、<code>daede</code> 与 <code>HonkLoom</code> 共用同一份 <code>/usr/share/v2ray/</code>，闪存永远只占一份空间。</p>
 
 <ul>
-  <li>Geo 数据的手动与定时更新统一在 <strong>Doona 面板</strong>管理，由 <code>honk-core</code> 自行校验并生效</li>
-  <li>触发更新后，核心会把新文件写入数据目录（默认 <code>/etc/honk/</code>），优先于出厂软链接生效，不会改写 <code>/usr/share/v2ray/</code> 或影响同机其他插件</li>
-  <li>LuCI 维护页不再保留第二套更新入口，避免两套定时任务互相覆盖</li>
+  <li>LuCI 维护页可查看文件状态、选择数据源（Loyalsoldier / v2fly / 自定义）、一键手动更新（支持镜像回落，更新后立刻热重载核心）或开启定时自动更新</li>
+  <li>默认配置通过 <code>assets.geodata.auto_update: false</code> 关闭核心内置的凌晨定时更新；老用户在维护页开启自动更新时也会自动同步关闭，避免两套定时任务互相覆盖</li>
+  <li>Doona 面板内依然随时可以手动触发更新，写入同一份 <code>/usr/share/v2ray/</code></li>
   <li>更新失败不会删掉现有数据文件</li>
 </ul>
 
@@ -97,6 +97,7 @@
 
 <ul>
   <li>软件包更新（只查本机 apk 源，见<a href="install.html#upgrade">升级</a>）</li>
+  <li>Geo 数据：选择源地址、一键手动更新与定时自动更新（与 Doona / daede / HonkLoom 共用 <code>/usr/share/v2ray/</code>）</li>
   <li>配置备份与恢复：导出、导入、恢复到某个时间点</li>
   <li>系统检查：内核、BTF、模块、端口、冲突逐项检查</li>
   <li>重置：数据重置（先停服务）与管理员密码重置</li>
