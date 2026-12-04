@@ -93,7 +93,7 @@ What gets installed:
 
 - `honk` — honk-core binary + service scripts + default configuration
 - `luci-app-honk` — LuCI interface + Chinese translation (built into the main package) + Doona assets
-- Geo data comes from `v2ray-geoip` / `v2ray-geosite`, sharing `/usr/share/v2ray` with daede; it can be updated manually or on a schedule from the maintenance page
+- Geo data starts from `v2ray-geoip` / `v2ray-geosite` (zero-copy symlinked from `/usr/share/honk/` to `/usr/share/v2ray/`); updates are managed in the Doona panel and written to `/etc/honk/` without modifying the shared directory
 
 ### Uninstall
 

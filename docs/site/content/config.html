@@ -78,11 +78,12 @@
 
 <h2 id="geo">Geo 数据</h2>
 
-<p>路由用的 GeoIP / GeoSite 来自 <code>v2ray-geoip</code> / <code>v2ray-geosite</code>，与 daede 共用 <code>/usr/share/v2ray</code>。</p>
+<p>出厂 GeoIP / GeoSite 来自 <code>v2ray-geoip</code> / <code>v2ray-geosite</code>，软件包在 <code>/usr/share/honk/</code> 下以软链接复用 <code>/usr/share/v2ray/</code>，不额外占用闪存空间。</p>
 
 <ul>
-  <li>维护页可以手动更新，也可以开启自动更新（<code>honk.main.geo_auto</code>，频率 <code>geo_auto_freq</code>，默认 daily）</li>
-  <li>也可以填自己的 GeoIP / GeoSite 下载地址</li>
+  <li>Geo 数据的手动与定时更新统一在 <strong>Doona 面板</strong>管理，由 <code>honk-core</code> 自行校验并生效</li>
+  <li>触发更新后，核心会把新文件写入数据目录（默认 <code>/etc/honk/</code>），优先于出厂软链接生效，不会改写 <code>/usr/share/v2ray/</code> 或影响同机其他插件</li>
+  <li>LuCI 维护页不再保留第二套更新入口，避免两套定时任务互相覆盖</li>
   <li>更新失败不会删掉现有数据文件</li>
 </ul>
 
@@ -96,7 +97,6 @@
 
 <ul>
   <li>软件包更新（只查本机 apk 源，见<a href="install.html#upgrade">升级</a>）</li>
-  <li>Geo 数据：手动更新 / 自动更新 / 自定义下载地址</li>
   <li>配置备份与恢复：导出、导入、恢复到某个时间点</li>
   <li>系统检查：内核、BTF、模块、端口、冲突逐项检查</li>
   <li>重置：数据重置（先停服务）与管理员密码重置</li>
