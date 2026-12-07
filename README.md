@@ -115,16 +115,14 @@ wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/uninstal
 wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/install.sh | ash
 ```
 
-**② 挂独立子源**（推荐长期自动更新；以 25.12 `apk` 为例，先安装公钥 `https://down.dllkids.xyz/openwrt-feed/keys/dllkids-feed.pub.pem` 到 `/etc/apk/keys/`）：
+**② 一键挂独立子源**（推荐长期自动更新：自动装公钥、识别 25.12/24.10 与架构并刷索引，不引入其他第三方包）
 
-```text
-https://down.dllkids.xyz/openwrt-feed/honk/25.12/<你的DISTRIB_ARCH>/packages.adb
-```
+```bash
+# 只挂 honk 独立子源
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s -- honk
 
-如同时使用 [HonkLoom](https://github.com/kenzok8/HonkLoom)，可一并加入 `honkloom` 子源：
-
-```text
-https://down.dllkids.xyz/openwrt-feed/honkloom/25.12/<你的DISTRIB_ARCH>/packages.adb
+# 如同时使用 HonkLoom，一次挂齐 honk + honkloom 两个独立子源
+wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s -- honk honkloom
 ```
 
 **③ 一键配置全量聚合源**（含其他仓库插件，适合临时装包）：
