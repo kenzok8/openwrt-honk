@@ -15,6 +15,8 @@ on:
       - 'ci/build-core.sh'
       - 'ci/prepare-linux66-package.py'
       - 'ci/verify-linux66-ipk.py'
+      # 补丁一变也要重出：只改补丁不移 pin 时，sync 会判 changed=false 跳过构建。
+      - 'ci/patches/**'
       - '.github/workflows/linux66.yml'
       # 故意不含 ci/pins-linux66.env：pin 任务自己会提交这个文件，
       # 列进来会把刚跑完的构建再触发一次。
@@ -81,6 +83,31 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # 移 pin 之前先验补丁：新 HEAD 上打不上补丁就不移、不提交，线停在
+          # 上一个能编的 pin 上。2026-12-06 的教训是顺序反了——pin 先提交，
+          # 补丁后验，坏 pin 落了 main；第二天 pin 已等于 HEAD，core 直接
+          # 跳过，绿勾里什么都没编。
+          patch_tmp=$(mktemp -d)
+          trap 'rm -rf "$patch_tmp"' EXIT
+          git clone --quiet --depth 1 --branch "$CORE_BRANCH" "$CORE_REPOSITORY" "$patch_tmp/fork"
+          [[ "$(git -C "$patch_tmp/fork" rev-parse HEAD)" = "$head" ]] || {
+            echo "::error::fork moved during sync; $CORE_BRANCH is no longer $head"
+            exit 1
+          }
+          for patch in "$CORE_COMPAT_PATCH" ci/patches/honk-core-config-validate.patch; do
+            if ! git -C "$patch_tmp/fork" apply --check "$GITHUB_WORKSPACE/$patch"; then
+              echo "::warning::compat patch $patch does not apply to $head; holding pin at $CORE_COMMIT"
+              {
+                echo "## Linux 6.6 pin held"
+                echo ""
+                echo "上游 \`$CORE_BRANCH\` 已移到 \`$head\`，但 \`$patch\` 打不上去。"
+                echo "pin 保持在 \`$CORE_COMMIT\` 不动，本次不构建。"
+                echo "需重做补丁（或等 fork 去留定夺）后再跟进。"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
           sed -i "s/^CORE_COMMIT=.*/CORE_COMMIT=$head/" ci/pins-linux66.env
           bash scripts/check.sh
           git config user.name kenzok8
