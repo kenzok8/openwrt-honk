@@ -68,16 +68,22 @@ jobs:
           fi
           head=$(git ls-remote "$CORE_REPOSITORY" "refs/heads/$CORE_BRANCH" | cut -f1)
           [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::cannot resolve $CORE_BRANCH"; exit 1; }
-          if [ "$head" = "$CORE_COMMIT" ]; then
-            echo "Pin already at $head."
-            # 只改 LuCI 时上游 pin 不动，勾 force 才能重出。
+          should_rebuild_same_pin() {
             if [ "${{ inputs.force }}" = "true" ]; then
               echo "Force rebuild requested, keeping changed=true."
-              exit 0
+              return 0
             fi
-            # push 触发就是打包内容变了（路径过滤已限定），源码没动也要重出。
+            # push 触发就是打包或补丁内容变了（路径过滤已限定），pin 不动也要重出。
             if [ "${{ github.event_name }}" = "push" ]; then
               echo "Packaging changed on main; rebuilding the 6.6 lane."
+              return 0
+            fi
+            return 1
+          }
+          if [ "$head" = "$CORE_COMMIT" ]; then
+            echo "Pin already at $head."
+            # 只改 LuCI 时上游 pin 不动，勾 force 或 push 触发才重出。
+            if should_rebuild_same_pin; then
               exit 0
             fi
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -95,16 +101,21 @@ jobs:
             exit 1
           }
           for patch in "$CORE_COMPAT_PATCH" ci/patches/honk-core-config-validate.patch; do
-            if ! git -C "$patch_tmp/fork" apply --check "$GITHUB_WORKSPACE/$patch"; then
+            if ! git -C "$patch_tmp/fork" apply "$GITHUB_WORKSPACE/$patch"; then
               echo "::warning::compat patch $patch does not apply to $head; holding pin at $CORE_COMMIT"
+              if should_rebuild_same_pin; then
+                note="pin 保持在 \`$CORE_COMMIT\` 不动；本次为 \`${{ github.event_name }}\` 或 \`force\` 触发，继续使用当前 pin 构建。"
+              else
+                note="pin 保持在 \`$CORE_COMMIT\` 不动，本次不构建。"
+                echo "changed=false" >> "$GITHUB_OUTPUT"
+              fi
               {
                 echo "## Linux 6.6 pin held"
                 echo ""
                 echo "上游 \`$CORE_BRANCH\` 已移到 \`$head\`，但 \`$patch\` 打不上去。"
-                echo "pin 保持在 \`$CORE_COMMIT\` 不动，本次不构建。"
+                echo "$note"
                 echo "需重做补丁（或等 fork 去留定夺）后再跟进。"
               } >> "$GITHUB_STEP_SUMMARY"
-              echo "changed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           done
