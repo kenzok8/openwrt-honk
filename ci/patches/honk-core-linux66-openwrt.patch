@@ -1,27 +1,3 @@
---- a/Cargo.lock
-+++ b/Cargo.lock
-@@ -334,8 +334,6 @@
- [[package]]
- name = "aya"
- version = "0.14.0"
--source = "registry+https://github.com/rust-lang/crates.io-index"
--checksum = "66e644424fada9fff4fdc63848db1732fb69b626e8328202ef55c03df1f4d939"
- dependencies = [
-  "assert_matches",
-  "aya-obj",
---- a/Cargo.toml
-+++ b/Cargo.toml
-@@ -178,9 +178,7 @@
- strip = true
- 
- [patch.crates-io]
--# honk (6.6 debugging): grow the verifier log buffer on E2BIG and cap it at
--# 64 MB so the full exploration log of a large classifier survives; honk-core
--# dumps it to /tmp/honk_vlog.txt on TC load failure.
-+# OpenWrt restores bounded verifier logging in the upstream vendored Aya.
- aya = { path = "vendor/aya" }
- # honk rprx fork: preset X25519 keyshare + ClientHello fixup hooks (REALITY)
- boring-sys = { git = "https://github.com/Glassyiris/boring-sys", rev = "3beb573b65ecaa69b7eefe3c2fecd074b97facd2" }
 --- a/crates/honk-core/src/daens.rs
 +++ b/crates/honk-core/src/daens.rs
 @@ -656,9 +656,30 @@
@@ -56,32 +32,6 @@
  }
  
  /// Fixture for production-load tests: a real `dae0`/`dae0peer` pair in the
---- a/crates/honk-core/src/ebpf/real/attach.rs
-+++ b/crates/honk-core/src/ebpf/real/attach.rs
-@@ -33,7 +33,7 @@
-             kernel_version().ok_or_else(|| anyhow::anyhow!("cannot determine kernel version"))?;
-         anyhow::ensure!(
-             version >= (6, 6, 40),
--            "compiled routing requires Linux 6.12 or newer (running {}.{}.{})",
-+            "compiled routing requires Linux 6.6.40 or newer (running {}.{}.{})",
-             version.0,
-             version.1,
-             version.2
---- a/crates/honk-core/src/ebpf/real/bindings.rs
-+++ b/crates/honk-core/src/ebpf/real/bindings.rs
-@@ -116,12 +116,6 @@
-     match classifier.load() {
-         Ok(()) | Err(ProgramError::AlreadyLoaded) => {}
-         Err(error) => {
--            // 6.6 debugging: persist the full verifier log. The kernel log for
--            // a large classifier can be tens of MB, far past what a syslog
--            // line can carry.
--            if let ProgramError::LoadError { verifier_log, .. } = &error {
--                let _ = std::fs::write("/tmp/honk_vlog.txt", verifier_log.to_string());
--            }
-             anyhow::bail!("load TC program '{name}': {error}")
-         }
-     }
 --- a/crates/honk-nfqueue/src/netlink.rs
 +++ b/crates/honk-nfqueue/src/netlink.rs
 @@ -285,11 +285,7 @@
@@ -334,37 +284,6 @@
              Ok(()) => Ok(()),
              Err(error) if error.raw_os_error() == Some(libc::ENOENT) => Ok(()),
              Err(error) => Err(error.into()),
---- a/vendor/aya/src/sys/bpf.rs
-+++ b/vendor/aya/src/sys/bpf.rs
-@@ -1406,12 +1406,7 @@
-     f: impl Fn(&mut [u8]) -> io::Result<T>,
- ) -> (io::Result<T>, VerifierLog) {
-     const MIN_LOG_BUF_SIZE: usize = 1024 * 10;
--    // honk (6.6 debugging): the verifier's full exploration log for the large
--    // flattened classifiers is ~25 MB; the stock 16 MB cap truncates it to
--    // head+tail. Allow growth to 64 MB, and treat E2BIG ("program too large")
--    // as a grow trigger too: the verifier fails with E2BIG once the 1M insn
--    // complexity budget dies, and without this the buffer stops at 100 KB.
--    const MAX_LOG_BUF_SIZE: usize = 256 * 1024 * 1024;
-+    const MAX_LOG_BUF_SIZE: usize = (u32::MAX >> 8) as usize;
- 
-     let mut log_buf = Vec::new();
-     let mut retries = 0;
-@@ -1419,13 +1414,7 @@
-         let ret = f(log_buf.as_mut_slice());
-         if retries != max_retries {
-             if let Err(io_error) = &ret {
--                let grow = retries == 0
--                    || io_error.raw_os_error() == Some(ENOSPC)
--                    // E2BIG only while the buffer is still below 32 MB, so a
--                    // genuine too-many-insns failure stops growing here.
--                    || (io_error.raw_os_error() == Some(libc::E2BIG)
--                        && log_buf.capacity() < (128 * 1024 * 1024));
--                if grow {
-+                if retries == 0 || io_error.raw_os_error() == Some(ENOSPC) {
-                     let len = (log_buf.capacity() * 10).clamp(MIN_LOG_BUF_SIZE, MAX_LOG_BUF_SIZE);
-                     log_buf.resize(len, 0);
-                     if let Some(first) = log_buf.first_mut() {
 --- a/crates/honk-core/src/lib.rs
 +++ b/crates/honk-core/src/lib.rs
 @@ -1070,6 +1070,18 @@

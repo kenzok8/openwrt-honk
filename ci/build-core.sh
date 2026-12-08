@@ -49,7 +49,11 @@ declare -A ZIG_TARGETS=(
 
 rm -rf "$WORK_DIR/source"
 git clone --quiet "$CORE_REPOSITORY" "$WORK_DIR/source"
-git -C "$WORK_DIR/source" checkout --quiet "$CORE_COMMIT"
+if ! git -C "$WORK_DIR/source" checkout --quiet "$CORE_COMMIT" 2>/dev/null; then
+	# Fallback for pinned commits orphaned by an upstream force-push.
+	git -C "$WORK_DIR/source" fetch --quiet --depth 1 origin "$CORE_COMMIT"
+	git -C "$WORK_DIR/source" checkout --quiet FETCH_HEAD
+fi
 test "$(git -C "$WORK_DIR/source" rev-parse HEAD)" = "$CORE_COMMIT"
 test -f "$WORK_DIR/source/Cargo.lock"
 
