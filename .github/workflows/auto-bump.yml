@@ -222,7 +222,7 @@ jobs:
         run: |
           set -euo pipefail
           git config user.name kenzok8
-          git config user.email kenzok8@gmail.com
+          git config user.email 39034242+kenzok8@users.noreply.github.com
           git checkout -B "$STAGING"
           git add ci/pins.env honk/Makefile luci-app-honk/Makefile
           git commit -m "Pin Honk and Doona source assets" \
