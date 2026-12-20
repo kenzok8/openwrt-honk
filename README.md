@@ -128,31 +128,31 @@ Clash API 的密钥单独存放在 `/etc/honk/secrets.dae`，主配置只 includ
 
 ## 内核 BTF
 
-honk-core 用 CO-RE eBPF，缺 BTF 起不来。查找顺序与核心一致：
+honk-core 基于 CO-RE eBPF，没有 BTF 无法启动。按以下顺序查找：
 
-1. `HONK_VMLINUX_BTF` 指定的文件 —— 设了它就只认这一个，读不到直接拒绝启动，不回退。
-2. `/sys/kernel/btf/vmlinux` —— 内核自带 BTF 的固件有（如 ImmortalWrt）。
-3. `/usr/lib/debug/boot/vmlinux` —— [vmlinux-btf](https://github.com/kenzok8/vmlinux-btf) 装的就是这里，官方 OpenWrt 走这条。
+| 顺序 | 位置 | 适用 |
+| :---: | :--- | :--- |
+| 1 | `HONK_VMLINUX_BTF` 指定的文件 | 手动指定；读不到就拒绝启动，不再往下找 |
+| 2 | `/sys/kernel/btf/vmlinux` | 内核自带 BTF 的固件，如 ImmortalWrt |
+| 3 | `/usr/lib/debug/boot/vmlinux` | 官方 OpenWrt，由 [vmlinux-btf](https://github.com/kenzok8/vmlinux-btf) 提供 |
 
-- 安装脚本发现两条默认路径都没有时，按内核版本补装 `vmlinux-btf`：软件源里有当前内核那个版本就直接装；没有就按 `uname -r` 去 [vmlinux-btf 的 releases](https://github.com/kenzok8/vmlinux-btf/releases/tag/latest) 取同版本包（feed 只保留最新一版，内核一换就对不上）；两处都没有才只打印提示。同系列补丁号不同的包照装但打警告。
-- 自编译或快照内核没有现成包：拿同一次编译的 `vmlinux` 跑 `pahole --btf_encode_detached=vmlinux.btf vmlinux`，放到 `/usr/lib/debug/boot/vmlinux`，或用 `HONK_VMLINUX_BTF` 指过去。
-- 只有内核自带 BTF 时才启用「原生 UDP 接收追踪」，用外部 BTF 时该功能降级，其余功能不受影响。
+- **一般不用管**：后两处都没有时，安装脚本会按内核版本自动补装 `vmlinux-btf`。
+- **自编译 / 快照内核**：没有现成包，需要自己生成，见[内核与 BTF](https://kenzok8.github.io/openwrt-honk/kernel.html)。
+- **外部 BTF 的限制**：「原生 UDP 接收追踪」会降级，其余功能不受影响。
 
 ## 构建与发布
 
-**固定输入。** 核心和 Doona 的完整提交、Doona OpenWrt 补丁摘要都固定在 `ci/pins.env`。SDK 由 `kenzok8/gh-action-sdk` 拉取 ImmortalWrt SDK 容器（`<arch>-openwrt-25.12`），构建时把 SDK 身份记到 `sdk-info.txt`。Doona 从源码构建并保留 OpenWrt 同源 API 补丁，归档不含可选中文字体，浏览器用系统字体。
-
-**自动更新。** 核心跟官方 `v*` tag（eBPF nightly 从上游源码读，不写死），Doona 跟版本号。`auto-bump.yml` 每天检查一次：官方出新 tag 或 Doona 版本号变了，才在独立分支写入 pin、包版本和归档哈希，跑全部 7 组 SDK 安装包，矩阵全绿直接推进 `main`、正式 tag、Release 与 R2 软件源；任一 SDK 失败就只留候选分支，不动正式源。
-
-**构建环境。** 完整构建（含核心）需在大小写敏感的 Linux 文件系统上跑（Doona 上游有仅大小写不同的文件）。需要 Rust / rustup、Zig 0.14.1、Node.js 22.13+ 与 Corepack、Git、curl、ripgrep、GNU tar、zstd、`readelf`，以及 `build-essential`、clang、LLVM、libbpf、libelf、pkg-config、CMake、libclang 和 OpenWrt SDK 所需工具。核心交叉编译脚本会核对 Rust / Doona / SDK 输入与 Zig、bpf-linker 版本；SDK 阶段限定 Linux x86_64。
+- **输入固定**：核心、Doona 的提交和补丁摘要都锁定在 [`ci/pins.env`](ci/pins.env)。
+- **自动更新**：每天检查上游，有新版本就构建全部 7 个架构；全部通过才发布，有一个失败就不动正式源。
+- **本地构建**：需要 Linux x86_64 和大小写敏感的文件系统。
 
 ```sh
-bash scripts/check.sh
-ci/build-doona.sh
-ci/build-core.sh
+bash scripts/check.sh   # 静态检查
+ci/build-doona.sh       # 构建 Doona
+ci/build-core.sh        # 交叉编译核心
 ```
 
-源码归档写入被 Git 忽略的 `artifacts/cache/`。7 组 SDK 安装包（7 架构 × SDK 25.12）由 `release.yml` 构建，它从本次运行独立的源码资产 tag 下载带 SHA256 的阶段文件，任一散列不匹配或安装包缺失都会使构建失败。
+工具链与完整流程见[构建与发布](https://kenzok8.github.io/openwrt-honk/development.html)。
 
 ## 致谢
 
