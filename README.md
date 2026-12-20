@@ -75,19 +75,10 @@ python3 ci/prepare-linux66-package.py
 ## 安装
 
 ```bash
-# 大陆推荐：jsDelivr 镜像，比 ghfast 之类的加速站稳定
 wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/install.sh | ash
 ```
 
-```bash
-# 直连 GitHub：镜像还没同步到最新脚本时用
-wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main/scripts/install.sh | ash
-```
-
-> - jsDelivr 对 `@main` 有缓存（最长约 12 小时），刚改过的脚本可能延迟生效；脚本执行时仍会去 GitHub 取最新 Release，装到的版本不受影响。
-> - 安装包下载默认走 `GH_PROXY`（`https://ghfast.top/`），失败自动回落直连 GitHub。换加速站：`GH_PROXY=https://你的加速站/ wget -O - ... | ash`。
-> - 取 Release 列表走 `api.github.com`，直连不通时会重试一次；被拦或限流仍失败就给条报错，需要自己指定代理：`GH_API_PROXY=https://你的代理/ wget -O - ... | ash`（该代理需能转发 `api.github.com`）。
-> - 脚本会复用设备已有的 Geo 数据包；缺少时从聚合源下载，失败则用设备现有软件源。
+升级：重跑上面的命令。下载慢可换加速站：把末尾的 `ash` 换成 `GH_PROXY=https://你的加速站/ ash`。
 
 装了什么：
 
@@ -101,38 +92,7 @@ wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main
 wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/uninstall.sh | ash
 ```
 
-## 升级与软件源渠道
-
-| 渠道 | 地址 / 方式 | 适用场景 | 建议长期挂源 |
-| :--- | :--- | :--- | :---: |
-| **GitHub Release / 安装脚本** | `install.sh` | 首次安装、急用最新版本、不改系统软件源 | - |
-| **`honk` / `honkloom` 独立子源（推荐）** | `https://down.dllkids.xyz/openwrt-feed/honk/<25.12\|24.10>/<arch>/`<br>`https://down.dllkids.xyz/openwrt-feed/honkloom/<25.12\|24.10>/<arch>/` | 只更新 Honk 套件，不引入其他第三方包，使用统一公钥 `dllkids-feed.pub.pem` / `dllkids-feed.pub` 验签 | 是 |
-| **全量聚合源** | `openwrt-feed-setup.sh` | 一次性查找安装仓库合集中的其他插件 | 否（包数量多，可能覆盖官方源包版本） |
-
-**① 重跑安装脚本**（不用配软件源，最稳）
-
-```bash
-wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/install.sh | ash
-```
-
-**② 一键挂独立子源**（推荐长期自动更新：自动装公钥、识别 25.12/24.10 与架构并刷索引，不引入其他第三方包）
-
-```bash
-# 只挂 honk 独立子源
-wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s -- honk
-
-# 如同时使用 HonkLoom，一次挂齐 honk + honkloom 两个独立子源
-wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh -s -- honk honkloom
-```
-
-**③ 一键配置全量聚合源**（含其他仓库插件，适合临时装包）：
-
-```bash
-wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh
-```
-
-> 「软件包更新」卡片只查本机 apk/opkg 源，不查 GitHub。用安装脚本装的机器没有把 feed 写进源，卡片会一直显示「已是最新」；挂好独立子源或聚合源并刷索引后即可在线升级。
-> 刚发布的版本要等聚合工作流签名同步（约 2 分钟）才会进索引，急着升级直接重跑安装脚本。
+默认保留配置；连配置一起删：把末尾的 `ash` 换成 `HONK_PURGE=1 ash`。
 
 ## 使用
 

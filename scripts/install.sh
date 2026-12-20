@@ -3,20 +3,19 @@
 set -eu
 
 REPO="kenzok8/openwrt-honk"
-# 取最近 10 个 release 再过滤，而不是 /releases?per_page=1 或 /releases/latest：
-# 前者会抓到 CI 的 source-*/candidate-* 预发布（只有源码包、没有安装包），
-# 后者在全部为预发布时返回 404。这里只要非预发布、且 tag 形如 v2026.xx… 的正式版。
+# Not ?per_page=1 (may hit CI source-* prereleases) nor /releases/latest (404 if all are prereleases).
 GH_API_LIST="https://api.github.com/repos/${REPO}/releases?per_page=10"
 GH_API_TAG="https://api.github.com/repos/${REPO}/releases/tags"
-GH_PROXY="${GH_PROXY:-https://ghfast.top/}"
-GH_API_PROXY="${GH_API_PROXY:-}"
+GH_PROXY="${GH_PROXY-https://gh-proxy.com/}"
+GH_API_PROXY="${GH_API_PROXY-$GH_PROXY}"
+# Our own feed, reachable from mainland China; GitHub is only the fallback
 GEO_FEED="https://down.dllkids.xyz/openwrt-feed"
-# BTF 必须按内核版本取：feed 只留最新一版，跨系列时没法用，这里按 uname -r 精确取。
+# The feed keeps only the latest BTF, but it must match the kernel series.
 BTF_RELEASE="https://github.com/kenzok8/vmlinux-btf/releases/download/latest"
 TMP_DIR="/tmp/honk-install"
 
 get_text() {
-	if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 30 "$1" 2>/dev/null; else wget -qO- "$1" 2>/dev/null; fi
+	if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 30 "$1" 2>/dev/null; else wget -T 20 -qO- "$1" 2>/dev/null; fi
 }
 
 fetch_text() {
@@ -29,10 +28,8 @@ fetch_text() {
 
 download_file() {
 	url="$1"; out="$2"
-	# Note: --allow-untrusted is used at install time because these packages are
-	# built in CI and signed with an ephemeral key the device does not trust.
-	# Downloads go through a proxy by default; retry to survive flaky networks.
-	if command -v curl >/dev/null 2>&1; then curl -fL --connect-timeout 10 --max-time 300 --retry 5 --retry-delay 10 --retry-all-errors "$url" -o "$out"; else wget -qO "$out" "$url"; fi
+	# Packages are signed with an ephemeral CI key, hence --allow-untrusted later.
+	if command -v curl >/dev/null 2>&1; then curl -fL --connect-timeout 10 --max-time 300 --retry 2 --retry-delay 3 --retry-all-errors "$url" -o "$out"; else wget -T 30 -qO "$out" "$url"; fi
 }
 
 proxy_url() {
@@ -43,15 +40,14 @@ proxy_url() {
 	esac
 }
 
-# 先走镜像，失败再直连 GitHub：镜像（ghfast 之类的加速站）经常抖，
-# 单次尝试会让用户以为"脚本坏了"。
+# Mirrors can die at any time, so fall back to GitHub directly
 download_github() {
 	_dl_url="$1"; _dl_out="$2"
 	if download_file "$(proxy_url "$_dl_url")" "$_dl_out"; then
 		return 0
 	fi
 	if [ -n "$GH_PROXY" ]; then
-		echo "镜像下载失败，改用直连 GitHub 重试" >&2
+		echo "加速站下载失败，改用直连 GitHub 重试" >&2
 		download_file "$_dl_url" "$_dl_out"
 		return $?
 	fi
@@ -102,7 +98,7 @@ geodata_installed() {
 	fi
 }
 
-# honk-core 用 CO-RE eBPF，两个位置任一有 BTF 就能跑：固件自带，或 vmlinux-btf 包
+# honk-core uses CO-RE eBPF and needs BTF from either the firmware or the vmlinux-btf package
 btf_present() {
 	[ -r /sys/kernel/btf/vmlinux ] || [ -r /usr/lib/debug/boot/vmlinux ]
 }
@@ -155,6 +151,123 @@ kernel_ok() {
 	esac
 }
 
+# A directory may hold several versions: take the newest
+newest_in_listing() {
+	printf '%s\n' "$1" | grep -oE "[\"/>]$2[-_][0-9][^\"/<>]*\.${EXT}" | awk '
+		{
+			name = substr($0, 2)
+			if (!match(name, /[0-9][0-9.]*-r[0-9]+/)) next
+			n = split(substr(name, RSTART, RLENGTH), part, /[.r-]+/)
+			key = ""
+			for (i = 1; i <= 8; i++) key = key sprintf("%08d", i <= n ? part[i] : 0)
+			if (key > best) { best = key; pick = name }
+		}
+		END { if (pick != "") print pick }
+	'
+}
+
+fetch_from_feed() {
+	if [ "$PM" = apk ]; then
+		feed_sdk=25.12
+		feed_arches="$ARCH $(fallback_arch "$ARCH" || true)"
+	else
+		feed_sdk=24.10
+		feed_arches="$ARCH"
+	fi
+	for feed_arch in $feed_arches; do
+		feed_dir="$GEO_FEED/honk/$feed_sdk/$feed_arch"
+		feed_listing="$(get_text "$feed_dir/" || true)"
+		honk_name="$(newest_in_listing "$feed_listing" honk)"
+		luci_name="$(newest_in_listing "$feed_listing" luci-app-honk)"
+		[ -n "$honk_name" ] && [ -n "$luci_name" ] || continue
+		honk_file="$TMP_DIR/$honk_name"
+		luci_file="$TMP_DIR/$luci_name"
+		echo "下载 $feed_dir/$honk_name"
+		download_file "$feed_dir/$honk_name" "$honk_file" || continue
+		echo "下载 $feed_dir/$luci_name"
+		download_file "$feed_dir/$luci_name" "$luci_file" || continue
+		return 0
+	done
+	echo "软件源不可用，改从 GitHub Release 下载" >&2
+	return 1
+}
+
+fetch_from_github() {
+	release_list="$(fetch_text "$GH_API_LIST")"
+	[ -n "$release_list" ] || { sleep 2; release_list="$(fetch_text "$GH_API_LIST")"; }
+	[ -n "$release_list" ] || {
+		echo "无法获取 Release 列表：api.github.com 没给出数据（被拦截或被限流）。" >&2
+		echo "稍后重试，或换加速站：wget -O - ... | GH_PROXY=https://你的加速站/ ash" >&2
+		exit 1
+	}
+
+	# No jq on the device, and uclient-fetch returns single-line JSON: cut by position.
+	if [ "$PM" = apk ]; then
+		tag_re='^v[0-9][0-9][0-9][0-9]\.'
+		require_stable=1
+	else
+		tag_re='^linux66-'
+		require_stable=0
+	fi
+	stable_tag="$(printf '%s' "$release_list" | awk -v re="$tag_re" -v need="$require_stable" '
+		{ buf = buf $0 "\n" }
+		END {
+			pos = 1
+			while (match(substr(buf, pos), /"tag_name"[ \t]*:[ \t]*"/) > 0) {
+				pos += RSTART + RLENGTH - 1
+				tail = substr(buf, pos)
+				tag = substr(tail, 1, index(tail, "\"") - 1)
+				if (tag !~ re) continue
+				if (need == 1) {
+					flag = (match(tail, /"prerelease"[ \t]*:[ \t]*[a-z]+/) > 0) ? substr(tail, RSTART, RLENGTH) : ""
+					if (flag !~ /false$/) continue
+				}
+				print tag
+				exit
+			}
+		}
+	')"
+	if [ -z "$stable_tag" ]; then
+		if printf '%s' "$release_list" | grep -q '"tag_name"'; then
+			echo "Release 列表里没有可用的正式版（通道：$PM）。" >&2
+		else
+			echo "取到的不是 GitHub 的 Release 数据（可能被网络拦截，返回了错误页）。" >&2
+			echo "稍后重试，或换加速站：wget -O - ... | GH_PROXY=https://你的加速站/ ash" >&2
+		fi
+		exit 1
+	fi
+	echo "使用正式版：$stable_tag"
+
+	release_json="$(fetch_text "$GH_API_TAG/$stable_tag")"
+	[ -n "$release_json" ] || { echo "无法获取 Release $stable_tag 的信息。" >&2; exit 1; }
+
+	# Exclude luci-app-honk, or head -n 1 may take the wrong package.
+	honk_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*honk[^\"]*${ARCH}\.${EXT}\"" | grep -v "luci-app-honk" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
+	luci_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*luci-app-honk[^\"]*${ARCH}\.${EXT}\"" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
+	if [ -z "$luci_asset" ]; then
+		luci_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*luci-app-honk[^\"]*\.${EXT}\"" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
+	fi
+
+	if [ -z "$honk_asset" ] && [ "$PM" = apk ]; then
+		alt="$(fallback_arch "$ARCH" || true)"
+		if [ -n "$alt" ]; then
+			echo "架构 $ARCH 无独立包，回退到 ${alt}。"
+			honk_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*honk[^\"]*${alt}\.apk\"" | grep -v "luci-app-honk" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
+		fi
+	fi
+
+	[ -n "$honk_asset" ] || { echo "未找到 $ARCH 的 honk 包。" >&2; exit 1; }
+	[ -n "$luci_asset" ] || { echo "未找到 luci-app-honk 包。" >&2; exit 1; }
+
+	honk_file="$TMP_DIR/$(basename "$honk_asset")"
+	luci_file="$TMP_DIR/$(basename "$luci_asset")"
+
+	echo "下载 $honk_asset"
+	download_github "$honk_asset" "$honk_file"
+	echo "下载 $luci_asset"
+	download_github "$luci_asset" "$luci_file"
+}
+
 main() {
 	PM="$(detect_manager)"
 	[ "$PM" = unsupported ] && { echo "无法识别包管理器（opkg/apk）。" >&2; exit 1; }
@@ -173,7 +286,6 @@ main() {
 	[ -n "$ARCH" ] || { echo "无法识别架构。" >&2; exit 1; }
 
 	SDK="$(detect_sdk || true)"
-	# 版本号里没有 X.Y（SNAPSHOT 之类）时按 25.12 处理：我们只发 25.12 的包
 	[ -n "$SDK" ] || SDK="25.12"
 
 	if [ "$PM" = apk ]; then
@@ -184,86 +296,11 @@ main() {
 
 	echo "检测到：架构 $ARCH · SDK $SDK · $PM"
 
-	release_list="$(fetch_text "$GH_API_LIST")"
-	[ -n "$release_list" ] || { sleep 2; release_list="$(fetch_text "$GH_API_LIST")"; }
-	[ -n "$release_list" ] || {
-		echo "无法获取 Release 列表：api.github.com 没给出数据（被拦截或被限流）。" >&2
-		echo "直连 api.github.com 能通就重试；不行换代理：GH_API_PROXY=https://你的代理/ wget -O - ... | ash" >&2
-		exit 1
-	}
-
-	# 两个通道的 tag 前缀不同：稳定通道 v<年份>.<月>.<日>，实验通道 linux66-<版本>。
-	# 不用 jq（设备上不一定有），只用 awk 逐个 tag_name 扫；uclient-fetch 拿到的是
-	# 单行紧凑 JSON，所以不能按行配对，整段读进缓冲后按位置切。
-	if [ "$PM" = apk ]; then
-		tag_re='^v[0-9][0-9][0-9][0-9]\.'
-		require_stable=1
-	else
-		tag_re='^linux66-'
-		require_stable=0
-	fi
-	stable_tag="$(printf '%s' "$release_list" | awk -v re="$tag_re" -v need="$require_stable" '
-		{ buf = buf $0 "\n" }
-		END {
-			pos = 1
-			while (match(substr(buf, pos), /"tag_name"[ \t]*:[ \t]*"/) > 0) {
-				pos += RSTART + RLENGTH - 1
-				tail = substr(buf, pos)
-				tag = substr(tail, 1, index(tail, "\"") - 1)
-				if (tag !~ re) continue
-				# prerelease 紧跟在同一条记录的 tag_name 之后，取第一处即可
-				if (need == 1) {
-					flag = (match(tail, /"prerelease"[ \t]*:[ \t]*[a-z]+/) > 0) ? substr(tail, RSTART, RLENGTH) : ""
-					if (flag !~ /false$/) continue
-				}
-				print tag
-				exit
-			}
-		}
-	')"
-	if [ -z "$stable_tag" ]; then
-		if printf '%s' "$release_list" | grep -q '"tag_name"'; then
-			echo "Release 列表里没有可用的正式版（通道：$PM）。" >&2
-		else
-			echo "取到的不是 GitHub 的 Release 数据（可能被网络拦截，返回了错误页）。" >&2
-			echo "换网络或挂代理后重试：GH_PROXY=https://你的加速站/ wget -O - ... | ash" >&2
-		fi
-		exit 1
-	fi
-	echo "使用正式版：$stable_tag"
-
-	release_json="$(fetch_text "$GH_API_TAG/$stable_tag")"
-	[ -n "$release_json" ] || { echo "无法获取 Release $stable_tag 的信息。" >&2; exit 1; }
-
-	# 从 release assets 里挑出本机架构的 honk 与 luci-app-honk。
-	# 注意：honk 模式必须排除 luci-app-honk，否则 head -n 1 可能抓错包。
-	honk_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*honk[^\"]*${ARCH}\.${EXT}\"" | grep -v "luci-app-honk" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
-	# luci 是 noarch，但 APK 资产仍带架构后缀；优先取本机架构，其次任意一个。
-	luci_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*luci-app-honk[^\"]*${ARCH}\.${EXT}\"" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
-	if [ -z "$luci_asset" ]; then
-		# IPK 是 _all.ipk，或其它架构的 noarch APK。
-		luci_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*luci-app-honk[^\"]*\.${EXT}\"" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
-	fi
-
-	if [ -z "$honk_asset" ] && [ "$PM" = apk ]; then
-		alt="$(fallback_arch "$ARCH" || true)"
-		if [ -n "$alt" ]; then
-			echo "架构 $ARCH 无独立包，回退到 ${alt}。"
-			honk_asset="$(printf '%s' "$release_json" | grep -oE "\"browser_download_url\": *\"[^\"]*honk[^\"]*${alt}\.apk\"" | grep -v "luci-app-honk" | sed -E 's/.*"([^"]+)".*/\1/' | head -n 1)"
-		fi
-	fi
-
-	[ -n "$honk_asset" ] || { echo "未找到 $ARCH 的 honk 包。" >&2; exit 1; }
-	[ -n "$luci_asset" ] || { echo "未找到 luci-app-honk 包。" >&2; exit 1; }
-
+	rm -rf "$TMP_DIR"
 	mkdir -p "$TMP_DIR"
-	honk_file="$TMP_DIR/$(basename "$honk_asset")"
-	luci_file="$TMP_DIR/$(basename "$luci_asset")"
-
-	echo "下载 $honk_asset"
-	download_github "$honk_asset" "$honk_file"
-	echo "下载 $luci_asset"
-	download_github "$luci_asset" "$luci_file"
+	# /tmp lives in RAM
+	trap 'rm -rf "$TMP_DIR"' EXIT
+	fetch_from_feed || fetch_from_github
 
 	set -- "$honk_file" "$luci_file"
 	if geodata_installed; then
@@ -292,7 +329,6 @@ main() {
 		done
 	fi
 
-	# 内核没编 BTF 时补装 vmlinux-btf；同系列可用，跨系列不能用。
 	if ! btf_present; then
 		kernel_release="$(uname -r | sed 's/-.*//')"
 		echo "内核没有自带 BTF，尝试补装 vmlinux-btf。"

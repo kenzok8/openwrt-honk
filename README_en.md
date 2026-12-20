@@ -75,19 +75,10 @@ Before replacing or removing an experimental package, stop the service in LuCI a
 ## Install
 
 ```bash
-# Recommended in mainland China: jsDelivr mirror, more stable than ghfast-style accelerators
 wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/install.sh | ash
 ```
 
-```bash
-# Direct GitHub: use when the mirror has not synced the latest script yet
-wget -O - https://raw.githubusercontent.com/kenzok8/openwrt-honk/refs/heads/main/scripts/install.sh | ash
-```
-
-> - jsDelivr caches `@main` (up to about 12 hours), so a freshly changed script may take effect late; the script still fetches the latest release from GitHub when it runs, so the installed version is unaffected.
-> - Package downloads go through `GH_PROXY` (`https://ghfast.top/`) by default and fall back to direct GitHub on failure. To use another accelerator: `GH_PROXY=https://your-mirror/ wget -O - ... | ash`.
-> - The release list comes from `api.github.com`; the script retries once, and when that host is blocked or rate limited it stops with an error. Point it at a proxy that forwards `api.github.com`: `GH_API_PROXY=https://your-proxy/ wget -O - ... | ash`.
-> - The script reuses Geo data already on the device; when missing, it downloads from the aggregate feed, or falls back to the device's existing software feeds.
+To upgrade, run the same command again. If downloads are slow, use another mirror: replace the final `ash` with `GH_PROXY=https://your-mirror/ ash`.
 
 What gets installed:
 
@@ -101,24 +92,7 @@ What gets installed:
 wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/uninstall.sh | ash
 ```
 
-## Upgrade
-
-Two ways — pick one.
-
-**① Re-run the install script** (no feed setup needed, most reliable)
-
-```bash
-wget -O - https://cdn.jsdelivr.net/gh/kenzok8/openwrt-honk@main/scripts/install.sh | ash
-```
-
-**② Add the software feed**, then upgrade from LuCI under Services → Honk → Maintenance → Package update
-
-```bash
-wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh
-```
-
-> The "Package update" card only checks the local apk/opkg feeds, not GitHub. A machine installed with the script has no feed configured, so the card always shows "up to date"; run the feed setup script above first (installs the public key, writes the feed, refreshes the index) for the card to work.
-> A just-published release only appears in the index after the feed syncs; to upgrade immediately, re-run the install script.
+Config is kept by default; to delete it too, replace the final `ash` with `HONK_PURGE=1 ash`.
 
 ## Usage
 
