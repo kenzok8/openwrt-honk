@@ -100,7 +100,7 @@ jobs:
             echo "::error::fork moved during sync; $CORE_BRANCH is no longer $head"
             exit 1
           }
-          for patch in "$CORE_COMPAT_PATCH" ci/patches/honk-core-config-validate.patch; do
+          for patch in "$CORE_COMPAT_PATCH" ci/patches/honk-core-config-validate-linux66.patch; do
             if ! git -C "$patch_tmp/fork" apply "$GITHUB_WORKSPACE/$patch"; then
               echo "::warning::compat patch $patch does not apply to $head; holding pin at $CORE_COMMIT"
               if should_rebuild_same_pin; then

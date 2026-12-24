@@ -113,7 +113,7 @@ def main():
                 require(core.get("architectures") == [args.core_arch], "core architecture provenance drift")
                 require(core.get("compatibility_patch_sha256") == pins["CORE_COMPAT_PATCH_SHA256"],
                         "compatibility patch drift")
-                expected_config = hashlib.sha256((root / "ci/patches/honk-core-config-validate.patch").read_bytes()).hexdigest()
+                expected_config = hashlib.sha256((root / "ci/patches/honk-core-config-validate-linux66.patch").read_bytes()).hexdigest()
                 require(core.get("configuration_patch_sha256") == expected_config, "configuration patch drift")
                 sources = [(args.feed_dir / "honk/files/honk.init", "etc/init.d/honk")]
                 sources += [(path, f"usr/share/honk/{path.name}")

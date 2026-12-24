@@ -1,23 +1,33 @@
 diff --git a/src/shell/widgets/samples.ts b/src/shell/widgets/samples.ts
-index f986741..426c146 100644
+index b7f7ad3..0137add 100644
 --- a/src/shell/widgets/samples.ts
 +++ b/src/shell/widgets/samples.ts
-@@ -1,7 +1,8 @@
- import type {CpuSample} from '../../features/shared/widgetSeries';
+@@ -1,4 +1,5 @@
  import type {ApiEvent} from '../../api/model';
 +const openwrtHonk = import.meta.env.VITE_OPENWRT_HONK === '1';
  const now = Date.now();
--export const sampleCpu: CpuSample[] = [12, 18, 15, 27, 22, 19, 24].map((value, i) => ({time: now - (6 - i) * 10000, value}));
-+export const sampleCpu: CpuSample[] = openwrtHonk ? [] : [12, 18, 15, 27, 22, 19, 24].map((value, i) => ({time: now - (6 - i) * 10000, value}));
  const sampleNotices: ApiEvent[] = [{id: 'sample-ready', event: 'stream.ready', data: {instance_id: 'sample-engine', observed_at: new Date(now).toISOString()}}];
  
- async function createSamples() {
-@@ -57,4 +58,4 @@ async function createSamples() {
- }
- export type PreviewSamples = Awaited<ReturnType<typeof createSamples>>;
- let pending: Promise<PreviewSamples> | undefined;
--export const loadSamples = () => (pending ??= createSamples());
-+export const loadSamples = () => (openwrtHonk ? Promise.resolve({} as PreviewSamples) : (pending ??= createSamples()));
+@@ -66,10 +67,12 @@ let loaded: PreviewSamples | undefined;
+ export const loadedSamples = () => loaded;
+ // A load that fails is tried again by the next gallery.
+ export const loadSamples = () =>
+-  (pending ??= createSamples().then(
+-    value => (loaded = value),
+-    (error: unknown) => {
+-      pending = undefined;
+-      throw error;
+-    }
+-  ));
++  openwrtHonk
++    ? Promise.resolve({} as PreviewSamples)
++    : (pending ??= createSamples().then(
++        value => (loaded = value),
++        (error: unknown) => {
++          pending = undefined;
++          throw error;
++        }
++      ));
 diff --git a/src/vite-env.d.ts b/src/vite-env.d.ts
 index d181821..6257b3e 100644
 --- a/src/vite-env.d.ts

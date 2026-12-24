@@ -1,6 +1,43 @@
+diff --git a/crates/honk-core/src/control/lifecycle.rs b/crates/honk-core/src/control/lifecycle.rs
+index ad942fc2..288d4ab7 100644
+--- a/crates/honk-core/src/control/lifecycle.rs
++++ b/crates/honk-core/src/control/lifecycle.rs
+@@ -486,6 +486,30 @@ impl ControlPlane {
+             self.configure_health_loop().await;
+             self.open_epoch(epoch.as_mut().expect("startup epoch"))
+                 .await?;
++            if let Ok(token) = std::env::var("HONK_READY_TOKEN") {
++                let config_hash = std::env::var("HONK_READY_CONFIG_HASH")
++                    .map_err(|_| anyhow::anyhow!("readiness config hash is missing"))?;
++                let api_enabled = std::env::var("HONK_READY_API_ENABLED")
++                    .map_err(|_| anyhow::anyhow!("readiness API state is missing"))?;
++                let api_listen = std::env::var("HONK_READY_API_LISTEN").unwrap_or_default();
++                let clash_api_listen = std::env::var("HONK_READY_CLASH_API_LISTEN").unwrap_or_default();
++                let clash_api_secret_set = std::env::var("HONK_READY_CLASH_API_SECRET_SET")
++                    .map_err(|_| anyhow::anyhow!("readiness Clash API state is missing"))?;
++                let marker = format!("/var/run/honk/core-ready-{token}");
++                std::fs::write(
++                    marker,
++                    format!(
++                        "pid={}\ntoken={}\nconfig_hash={}\napi_enabled={}\napi_listen={}\nclash_api_listen={}\nclash_api_secret_set={}\n",
++                        std::process::id(),
++                        token,
++                        config_hash,
++                        api_enabled,
++                        api_listen,
++                        clash_api_listen,
++                        clash_api_secret_set
++                    ),
++                )?;
++            }
+             Ok::<(), anyhow::Error>(())
+         }
+         .await;
+diff --git a/crates/honk-core/src/lib.rs b/crates/honk-core/src/lib.rs
+index d82cdcc4..31f5bcbe 100644
 --- a/crates/honk-core/src/lib.rs
 +++ b/crates/honk-core/src/lib.rs
-@@ -213,6 +213,8 @@
+@@ -322,6 +322,8 @@ pub enum AdminCommand {
  
  #[derive(clap::Subcommand, Debug)]
  pub enum ConfigCommand {
@@ -9,7 +46,7 @@
      /// Write the active revision as one dae file, listener secrets included
      Export {
          /// New file to write; an existing one is refused
-@@ -237,7 +239,7 @@
+@@ -346,7 +348,7 @@ pub struct Cli {
      pub command: Option<ClashCommand>,
  
      /// Path to configuration file
@@ -18,14 +55,14 @@
      pub config: PathBuf,
  
      /// Append operational logs to this path, overriding `global.log_file`
-@@ -301,6 +303,85 @@
+@@ -409,6 +411,89 @@ pub async fn handle_clash_command(cli: &Cli) -> anyhow::Result<()> {
      };
- 
-     match cmd {
-+        #[cfg(feature = "native-api")]
-+        ClashCommand::Config {
+     #[cfg(feature = "native-api")]
+     let read_config = {
++        if let ClashCommand::Config {
 +            action: ConfigCommand::Validate,
-+        } => {
++        } = cmd
++        {
 +            if cli
 +                .config
 +                .extension()
@@ -39,7 +76,10 @@
 +            );
 +            let mut diagnostics = Vec::new();
 +            let (config, sources) =
-+                match load_operator_config_captured(&cli.config, &mut diagnostics) {
++                match native_api::store::startup::load_operator_config_captured(
++                    &cli.config,
++                    &mut diagnostics,
++                ) {
 +                    Ok(loaded) => loaded,
 +                    Err(error) => {
 +                        if !diagnostics
@@ -100,40 +140,8 @@
 +                    },
 +                })
 +            );
++            return Ok(());
 +        }
-         #[cfg(feature = "native-api")]
-         ClashCommand::Config {
+         if let ClashCommand::Config {
              action:
---- a/crates/honk-core/src/control/lifecycle.rs
-+++ b/crates/honk-core/src/control/lifecycle.rs
-@@ -748,6 +748,30 @@
-             self.configure_health_loop().await;
-             self.open_epoch(epoch.as_mut().expect("startup epoch"))
-                 .await?;
-+            if let Ok(token) = std::env::var("HONK_READY_TOKEN") {
-+                let config_hash = std::env::var("HONK_READY_CONFIG_HASH")
-+                    .map_err(|_| anyhow::anyhow!("readiness config hash is missing"))?;
-+                let api_enabled = std::env::var("HONK_READY_API_ENABLED")
-+                    .map_err(|_| anyhow::anyhow!("readiness API state is missing"))?;
-+                let api_listen = std::env::var("HONK_READY_API_LISTEN").unwrap_or_default();
-+                let clash_api_listen = std::env::var("HONK_READY_CLASH_API_LISTEN").unwrap_or_default();
-+                let clash_api_secret_set = std::env::var("HONK_READY_CLASH_API_SECRET_SET")
-+                    .map_err(|_| anyhow::anyhow!("readiness Clash API state is missing"))?;
-+                let marker = format!("/var/run/honk/core-ready-{token}");
-+                std::fs::write(
-+                    marker,
-+                    format!(
-+                        "pid={}\ntoken={}\nconfig_hash={}\napi_enabled={}\napi_listen={}\nclash_api_listen={}\nclash_api_secret_set={}\n",
-+                        std::process::id(),
-+                        token,
-+                        config_hash,
-+                        api_enabled,
-+                        api_listen,
-+                        clash_api_listen,
-+                        clash_api_secret_set
-+                    ),
-+                )?;
-+            }
-             Ok::<(), anyhow::Error>(())
-         }
-         .await;
+                 ConfigCommand::Export {
