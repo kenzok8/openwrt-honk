@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$ROOT/ci/pins.env"
 CORE_LANE=${CORE_LANE:-stable}
 case "$CORE_LANE" in
-	stable) CORE_ARCHS=${CORE_ARCHS:-"x86_64 aarch64 armv7"} ;;
+	stable) CORE_ARCHS=${CORE_ARCHS:-"x86_64 aarch64"} ;;
 	linux66)
 		source "$ROOT/ci/pins-linux66.env"
 		CORE_ARCHS=${CORE_ARCHS:-x86_64}
@@ -149,29 +149,23 @@ fi
 	fi
 } > "$STAGE_MK"
 
-# aya 0.14+ exhaustively destructures libc::timespec. From libc 0.2.19x the
-# 32-bit time64 layouts (musl32_time64 / gnu_time_bits64) carry a private
-# padding field, so the pattern stops compiling. One-line fix to the vendored
-# source; harmless on 64-bit. Matches whatever aya the pinned lock resolves.
-if ! cargo +"$TOOLCHAIN" fetch --locked --target x86_64-unknown-linux-musl >/dev/null 2>&1; then
-	echo "warning: cargo fetch failed; vendored-source patches below may be skipped" >&2
-fi
-for aya_utils in "$CARGO_HOME"/registry/src/*/aya-*/src/programs/utils.rs "$WORK_DIR/source/vendor/aya/src/programs/utils.rs"; do
-	[ -f "$aya_utils" ] || continue
-	sed -i 's/let libc::timespec { tv_sec, tv_nsec } = time;/let libc::timespec { tv_sec, tv_nsec, .. } = time;/' "$aya_utils"
-done
+# 32-bit musl time64 workarounds are only needed when building armv7 (linux66 lane).
+case " $CORE_ARCHS " in
+*" armv7 "*)
+	# aya 0.14+ exhaustively destructures libc::timespec. From libc 0.2.19x the
+	# 32-bit time64 layouts (musl32_time64 / gnu_time_bits64) carry a private
+	# padding field, so the pattern stops compiling.
+	if ! cargo +"$TOOLCHAIN" fetch --locked --target x86_64-unknown-linux-musl >/dev/null 2>&1; then
+		echo "warning: cargo fetch failed; vendored-source patches below may be skipped" >&2
+	fi
+	for aya_utils in "$CARGO_HOME"/registry/src/*/aya-*/src/programs/utils.rs "$WORK_DIR/source/vendor/aya/src/programs/utils.rs"; do
+		[ -f "$aya_utils" ] || continue
+		sed -i 's/let libc::timespec { tv_sec, tv_nsec } = time;/let libc::timespec { tv_sec, tv_nsec, .. } = time;/' "$aya_utils"
+	done
 
-# honk-core's monotonic_nanos() builds libc::timespec with a struct literal,
-# which breaks on 32-bit musl with musl32_time64 (private __pad0 field), and
-# mixes i64 tv_sec with i32 tv_nsec in saturating_add. Upstream beta.7 added
-# the same literal in honk-outbound's monotonic_coarse_ns() (urltest.rs),
-# which breaks the armv7 build the same way (auto-bump #79). Patch the pinned
-# source; all three changes are no-ops on 64-bit.
-# NOTE: urltest.rs is patched only when the literal is present — the 6.6
-# fork predates beta.7 and has no monotonic_coarse_ns() yet.
-driver_rs="$WORK_DIR/source/crates/honk-core/src/control/udp_endpoint/driver.rs"
-urltest_rs="$WORK_DIR/source/crates/honk-outbound/src/alive/urltest.rs"
-python3 - "$driver_rs" "$urltest_rs" <<'PYEOF'
+	driver_rs="$WORK_DIR/source/crates/honk-core/src/control/udp_endpoint/driver.rs"
+	urltest_rs="$WORK_DIR/source/crates/honk-outbound/src/alive/urltest.rs"
+	python3 - "$driver_rs" "$urltest_rs" <<'PYEOF'
 import sys
 driver, urltest = sys.argv[1], sys.argv[2]
 old_struct = """    let mut ts = libc::timespec {
@@ -196,6 +190,8 @@ if old_struct in u:
 else:
     print("urltest.rs has no timespec literal, skipping")
 PYEOF
+	;;
+esac
 
 for arch in $CORE_ARCHS; do
 	if [ "$CORE_LANE" = linux66 ]; then
@@ -284,7 +280,7 @@ cat > "$PROVENANCE" <<EOF
     "version": "$CORE_VERSION",
     "lane": "$CORE_LANE",
     "features": "$FEATURES",
-    "architectures": ["x86_64", "aarch64", "armv7"]
+    "architectures": ["x86_64", "aarch64"]
   },
   "bpf_linker": {
     "release_version": "$BPF_LINKER_VERSION",

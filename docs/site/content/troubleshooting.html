@@ -42,7 +42,7 @@
 
 <h2 id="arm">armv7 能装吗</h2>
 
-<p><code>arm_cortex-a7_neon-vfpv4</code> 和 <code>arm_cortex-a9</code> 有包，但上游只发 x86_64 / aarch64，这两个是源码交叉编译，<b>没有真机验证</b>。跑不通属于正常范围，别拿它当生产环境。</p>
+<p>稳定通道（25.12）随上游只支持 64 位（<code>x86_64</code> / <code>aarch64</code>），不再提供 <code>armv7</code> 包；24.10 的 Linux 6.6 实验通道目前仍保留 <code>arm_cortex-a7_neon-vfpv4</code> 和 <code>arm_cortex-a9</code>（未做真机验证）。</p>
 
 <h2 id="reset">想从零开始</h2>
 

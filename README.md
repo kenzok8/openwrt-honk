@@ -42,7 +42,7 @@
 | :--- | :--- |
 | `x86_64` | 主力支持（软路由） |
 | `aarch64_cortex-a53` · `aarch64_cortex-a72` · `aarch64_cortex-a76` · `aarch64_generic` | 支持，ARM64 设备（含树莓派 5 等 a76 设备） |
-| `arm_cortex-a7_neon-vfpv4` · `arm_cortex-a9` | 实验性：25.12 内核满足 6.12，但上游只发 x86_64 / aarch64，这两个由源码交叉编译，尚未做真机验证 |
+| `arm_cortex-a7_neon-vfpv4` · `arm_cortex-a9` | 仅 Linux 6.6 实验通道（24.10）；稳定通道从 `v0.1.0-beta.8` 起随上游只支持 64 位 |
 
 - 稳定版要求 **Linux 6.12+**，对应 **OpenWrt / ImmortalWrt 25.12**，提供 `.apk`；安装脚本会先检查内核。
 - **24.10** 走 Linux 6.6 实验通道，提供 `.ipk`，内核要求 6.6.40+，见下。

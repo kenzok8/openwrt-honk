@@ -183,7 +183,6 @@ jobs:
           for file in \
             "artifacts/cache/honk-core-$CORE_COMMIT-x86_64.tar.gz" \
             "artifacts/cache/honk-core-$CORE_COMMIT-aarch64.tar.gz" \
-            "artifacts/cache/honk-core-$CORE_COMMIT-armv7.tar.gz" \
             "artifacts/cache/$DOONA_ARCHIVE" \
             honk/generated-stage.mk \
             honk/generated-provenance.json \
@@ -195,7 +194,7 @@ jobs:
           # Write the tag and the real hashes into the package Makefiles; the
           # commit below therefore describes exactly what a feed build downloads.
           sed -i "s|^HONK_SOURCE_TAG?=.*|HONK_SOURCE_TAG?=$tag|" honk/Makefile luci-app-honk/Makefile
-          for arch in X86_64 AARCH64 ARMV7; do
+          for arch in X86_64 AARCH64; do
             hash=$(sed -n "s/^HONK_HASH_${arch}:=//p" honk/generated-stage.mk)
             [ "${#hash}" -eq 64 ] || { echo "::error::missing HONK_HASH_${arch}"; exit 1; }
             sed -i "s|^HONK_HASH_${arch}?=.*|HONK_HASH_${arch}?=$hash|" honk/Makefile
